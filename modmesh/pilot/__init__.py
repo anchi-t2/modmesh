@@ -37,6 +37,8 @@ from ._pilot_core import (  # noqa: F401
     enable,
     mgr,
     R3DWidget,
+    R2DWidget,
+    ViewTransform2dFp64,
     RLine,
     RPythonConsoleDockWidget,
     RManager,

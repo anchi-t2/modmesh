@@ -199,6 +199,74 @@ class MODMESH_PYTHON_WRAPPER_VISIBILITY WrapR3DWidget
 
 }; /* end class WrapR3DWidget */
 
+class MODMESH_PYTHON_WRAPPER_VISIBILITY WrapViewTransform2dFp64
+    : public WrapBase<WrapViewTransform2dFp64, ViewTransform2dFp64>
+{
+
+    friend root_base_type;
+
+    WrapViewTransform2dFp64(pybind11::module & mod, char const * pyname, char const * pydoc)
+        : root_base_type(mod, pyname, pydoc)
+    {
+        namespace py = pybind11;
+
+        // Constructors.
+        (*this)
+            .def(py::init<>())
+            //
+            ;
+
+        // Properties and methods.
+        (*this)
+            .def_property(
+                "pan_x",
+                static_cast<double (wrapped_type::*)() const>(&wrapped_type::pan_x),
+                &wrapped_type::set_pan_x)
+            .def_property(
+                "pan_y",
+                static_cast<double (wrapped_type::*)() const>(&wrapped_type::pan_y),
+                &wrapped_type::set_pan_y)
+            .def_property(
+                "zoom",
+                static_cast<double (wrapped_type::*)() const>(&wrapped_type::zoom),
+                &wrapped_type::set_zoom)
+            .def("reset", &wrapped_type::reset)
+            .def("pan", &wrapped_type::pan, py::arg("dx_screen"), py::arg("dy_screen"))
+            .def(
+                "zoom_at",
+                &wrapped_type::zoom_at,
+                py::arg("factor"),
+                py::arg("anchor_screen_x"),
+                py::arg("anchor_screen_y"))
+            //
+            ;
+    }
+
+}; /* end class WrapViewTransform2dFp64 */
+
+class MODMESH_PYTHON_WRAPPER_VISIBILITY WrapR2DWidget
+    : public WrapBase<WrapR2DWidget, R2DWidget, QPointer<R2DWidget>>
+{
+
+    friend root_base_type;
+
+    WrapR2DWidget(pybind11::module & mod, char const * pyname, char const * pydoc)
+        : root_base_type(mod, pyname, pydoc)
+    {
+        namespace py = pybind11;
+
+        (*this)
+            .def_property_readonly(
+                "viewTransform",
+                &wrapped_type::viewTransform,
+                py::return_value_policy::copy)
+            .def("setViewTransform", &wrapped_type::setViewTransform, py::arg("v"))
+            .def("resetView", &wrapped_type::resetView)
+            .def("requestRepaint", &wrapped_type::requestRepaint);
+    }
+
+}; /* end class WrapR2DWidget */
+
 class MODMESH_PYTHON_WRAPPER_VISIBILITY WrapRLine
     : public WrapBase<WrapRLine, RLine>
 {
@@ -321,6 +389,12 @@ class MODMESH_PYTHON_WRAPPER_VISIBILITY WrapRManager
                 [](wrapped_type & self)
                 {
                     return self.add3DWidget();
+                })
+            .def(
+                "add2DWidget",
+                [](wrapped_type & self)
+                {
+                    return self.add2DWidget();
                 })
             .def(
                 "toggleConsole",
@@ -551,6 +625,8 @@ void wrap_pilot(pybind11::module & mod)
     namespace py = pybind11;
 
     WrapR3DWidget::commit(mod, "R3DWidget", "R3DWidget");
+    WrapViewTransform2dFp64::commit(mod, "ViewTransform2dFp64", "ViewTransform2dFp64");
+    WrapR2DWidget::commit(mod, "R2DWidget", "R2DWidget");
     WrapRLine::commit(mod, "RLine", "RLine");
     WrapRPythonConsoleDockWidget::commit(mod, "RPythonConsoleDockWidget", "RPythonConsoleDockWidget");
     WrapRCameraController::commit(mod, "RCameraController", "RCameraController");
