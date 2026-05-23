@@ -1260,6 +1260,132 @@ class TestLuErrorHandling(unittest.TestCase):
             mm.lu_inv(A)
 
 
+class TestLuFactorizationClass(unittest.TestCase):
+    """Verify the stateful LuFactorization class caches the LU factors."""
+
+    def setUp(self):
+        self.A_3x3 = np.array([
+            [2.0, 1.0, 1.0],
+            [4.0, -6.0, 0.0],
+            [-2.0, 7.0, 2.0],
+        ], dtype="float64")
+        self.A_complex_3x3 = np.array([
+            [2.0 + 1.0j, 1.0 + 0.0j, 3.0 - 1.0j],
+            [4.0 + 0.0j, -1.0 + 2.0j, 1.0 + 1.0j],
+            [1.0 - 1.0j, 5.0 + 0.0j, 2.0 + 3.0j],
+        ], dtype="complex128")
+
+    def test_cached_factors_match_free_function(self):
+        # Class output for lu/piv must agree with the free function.
+        A = mm.SimpleArrayFloat64(array=self.A_3x3)
+        f = mm.LuFactorizationFloat64(A)
+        lu_free, piv_free = mm.lu_factorization(A)
+        np.testing.assert_allclose(np.array(f.lu), np.array(lu_free))
+        self.assertEqual(list(f.piv), list(piv_free))
+        self.assertEqual(f.n, 3)
+
+    def test_solve_consumes_cached_factors(self):
+        # Prove solve() reads the cached m_lu rather than re-factorizing:
+        # corrupt the cached lu via __setitem__ and observe that solve()
+        # produces a different result.  If solve() silently re-factorized,
+        # the corruption would be ignored and x_after would equal x_before.
+        A = mm.SimpleArrayFloat64(array=self.A_3x3)
+        f = mm.LuFactorizationFloat64(A)
+        b = mm.SimpleArrayFloat64(
+            array=np.array([4.0, -2.0, 7.0], dtype="float64"))
+        x_before = np.array(f.solve(b))
+        f.lu[0, 0] = f.lu[0, 0] + 100.0  # corrupt the cached factor
+        x_after = np.array(f.solve(b))
+        self.assertFalse(np.allclose(x_before, x_after))
+        # Sanity: a fresh factorization (free function) still yields the
+        # original result, confirming f.lu was the only thing mutated.
+        np.testing.assert_allclose(
+            x_before, np.array(mm.lu_solve(A, b)), rtol=1e-12, atol=1e-14)
+
+    def test_inv_consumes_cached_factors(self):
+        # Same idea as solve(): corrupting the cached lu must change inv()'s
+        # output, proving inv() reads m_lu instead of re-factorizing.
+        A = mm.SimpleArrayFloat64(array=self.A_3x3)
+        f = mm.LuFactorizationFloat64(A)
+        inv_before = np.array(f.inv())
+        f.lu[0, 0] = f.lu[0, 0] + 100.0
+        inv_after = np.array(f.inv())
+        self.assertFalse(np.allclose(inv_before, inv_after))
+        np.testing.assert_allclose(
+            inv_before, np.array(mm.lu_inv(A)), rtol=1e-12, atol=1e-14)
+
+    def test_solve_2d_multi_rhs(self):
+        # 2D RHS with multiple columns must solve column-wise; the class
+        # path should produce the same result as the free function.
+        A = mm.SimpleArrayFloat64(array=self.A_3x3)
+        f = mm.LuFactorizationFloat64(A)
+        B_np = np.array([
+            [4.0, 1.0],
+            [-2.0, 0.0],
+            [7.0, 0.0],
+        ], dtype="float64")
+        B = mm.SimpleArrayFloat64(array=B_np)
+        X = np.array(f.solve(B))
+        self.assertEqual(X.shape, (3, 2))
+        np.testing.assert_allclose(
+            X, np.array(mm.lu_solve(A, B)), rtol=1e-12, atol=1e-14)
+
+    def test_complex_instance_solves_and_inverts(self):
+        # Complex128 instantiation goes through the same code path.
+        A = mm.SimpleArrayComplex128(array=self.A_complex_3x3)
+        f = mm.LuFactorizationComplex128(A)
+        identity = self.A_complex_3x3 @ np.array(f.inv())
+        np.testing.assert_allclose(
+            identity, np.eye(3, dtype="complex128"), rtol=1e-10, atol=1e-10)
+
+    def test_rejects_non_square(self):
+        # Constructor must raise on non-square input, like the free function.
+        A_rect = mm.SimpleArrayFloat64(array=np.array(
+            [[1.0, 2.0, 3.0], [4.0, 5.0, 6.0]], dtype="float64"))
+        with self.assertRaisesRegex(
+                ValueError, r"must be a square 2D SimpleArray"):
+            mm.LuFactorizationFloat64(A_rect)
+
+    def test_rejects_1d_input(self):
+        # 1D input must raise the same shape error (not silently reshape).
+        A_1d = mm.SimpleArrayFloat64(array=np.array(
+            [1.0, 2.0, 3.0], dtype="float64"))
+        with self.assertRaisesRegex(
+                ValueError, r"must be a square 2D SimpleArray"):
+            mm.LuFactorizationFloat64(A_1d)
+
+    def test_solve_rejects_dimension_mismatch(self):
+        # solve() on a 3x3 factorization with a 2-vector RHS must raise.
+        A = mm.SimpleArrayFloat64(array=self.A_3x3)
+        f = mm.LuFactorizationFloat64(A)
+        b_wrong = mm.SimpleArrayFloat64(
+            array=np.array([1.0, 2.0], dtype="float64"))
+        with self.assertRaisesRegex(ValueError, r"dimension mismatch"):
+            f.solve(b_wrong)
+
+    def test_solve_rejects_3d_rhs(self):
+        # rhs must be 1D or 2D; 3D input must raise even via the class API.
+        A = mm.SimpleArrayFloat64(array=self.A_3x3)
+        f = mm.LuFactorizationFloat64(A)
+        b_3d = mm.SimpleArrayFloat64(array=np.array(
+            [[[1.0], [2.0], [3.0]],
+             [[4.0], [5.0], [6.0]]], dtype="float64"))
+        with self.assertRaisesRegex(ValueError, r"b must be 1D or 2D"):
+            f.solve(b_3d)
+
+    def test_construct_rejects_singular(self):
+        # Singular matrix must fail at construction, before any solve()/inv().
+        A_sing = np.array([
+            [1.0, 2.0, 3.0],
+            [1.0, 2.0, 3.0],
+            [4.0, 5.0, 6.0],
+        ], dtype="float64")
+        A = mm.SimpleArrayFloat64(array=A_sing)
+        with self.assertRaisesRegex(
+                RuntimeError, r"singular or near-singular"):
+            mm.LuFactorizationFloat64(A)
+
+
 @unittest.skipIf(mm.EigenSystem is None,
                  "mm.EigenSystem is not built (no vendor LAPACK)")
 class TestLinalgEigenSystemTC(unittest.TestCase):
